@@ -66,7 +66,7 @@ class Trainer:
         self.device = resolve_device(str(device) if device is not None else self.training_config.device)
         self.progress_callback = progress_callback
         seed_everything(self.training_config.seed)
-        self.model = model or FeedForwardNetwork(self.model_config).to(self.device)
+        self.model = (model if model is not None else FeedForwardNetwork(self.model_config)).to(self.device)
         self.loss_function = make_loss(default_loss(self.model_config.task))
         self.optimizer = create_optimizer(
             self.model.parameters(),
@@ -97,9 +97,17 @@ class Trainer:
         return DataLoader(dataset, batch_size=self.training_config.batch_size, shuffle=shuffle)
 
     def _epoch_step(self, loader: DataLoader, *, train: bool) -> tuple[float, float]:
+        """Return mean loss and the task metric for one pass over a loader.
+
+        Metrics are accumulated incrementally so no per-epoch prediction copies
+        are kept in memory.
+        """
         total_loss = 0.0
-        total_metric = 0.0
         seen = 0
+        correct = 0
+        squared_error = 0.0
+        target_sum = 0.0
+        target_square_sum = 0.0
         self.model.train(train)
         context = torch.enable_grad() if train else torch.no_grad()
         with context:
@@ -115,17 +123,20 @@ class Trainer:
                 batch_size = features.size(0)
                 total_loss += float(loss.item()) * batch_size
                 seen += batch_size
-                total_metric += float(loss.item()) * batch_size
-        return total_loss / max(seen, 1), total_metric / max(seen, 1)
-
-    @staticmethod
-    def _predictions(model: FeedForwardNetwork, features: np.ndarray, device: torch.device) -> np.ndarray:
-        with torch.no_grad():
-            outputs = model(torch.as_tensor(features, device=device, dtype=torch.float32))
-            outputs = outputs.cpu()
-        if outputs.shape[1] == 1:
-            return outputs.numpy().ravel()
-        return outputs.numpy().argmax(axis=1)
+                if self.model_config.task == "classification":
+                    correct += int((predictions.argmax(dim=1) == targets).sum().item())
+                else:
+                    target_values = targets.view(-1)
+                    squared_error += float(((predictions.view(-1) - target_values) ** 2).sum().item())
+                    target_sum += float(target_values.sum().item())
+                    target_square_sum += float((target_values**2).sum().item())
+        mean_loss = total_loss / max(seen, 1)
+        if self.model_config.task == "classification":
+            metric = correct / max(seen, 1)
+        else:
+            total_variation = target_square_sum - (target_sum**2) / max(seen, 1)
+            metric = 1.0 - squared_error / total_variation if total_variation > 1e-12 else 0.0
+        return mean_loss, metric
 
     def evaluate_split(self, x: np.ndarray, y: np.ndarray) -> EvaluationResult:
         """Return metrics for features/labels without training side effects."""
@@ -141,7 +152,7 @@ class Trainer:
                 loss = self.loss_function(outputs, target)
                 total_loss += float(loss.item()) * features.size(0)
                 seen += features.size(0)
-                predictions.append(self._predictions(self.model, features.cpu().numpy(), self.device))
+                predictions.append(self._batch_predictions(outputs))
                 targets.append(target.cpu().numpy().ravel())
         if seen == 0:
             raise ValueError("cannot evaluate an empty dataset")
@@ -153,6 +164,13 @@ class Trainer:
         return evaluate_predictions(
             self.model_config.task, y_true, y_pred, loss=total_loss / seen, class_count=class_count
         )
+
+    @staticmethod
+    def _batch_predictions(outputs: torch.Tensor) -> np.ndarray:
+        values = outputs.detach().cpu().numpy()
+        if values.shape[1] == 1:
+            return values.ravel()
+        return values.argmax(axis=1)
 
     def fit(self, dataset: DatasetBundle) -> TrainingResult:
         """Train on training split, validate each epoch, and finish on test split."""
@@ -166,19 +184,18 @@ class Trainer:
 
         while epoch < self.training_config.epochs and not self._cancelled:
             epoch += 1
-            train_loss, _ = self._epoch_step(train_loader, train=True)
-            val_loss, _ = self._epoch_step(val_loader, train=False)
-            val_result = self.evaluate_split(dataset.x_val, dataset.y_val)
+            train_loss, train_metric = self._epoch_step(train_loader, train=True)
+            val_loss, val_metric = self._epoch_step(val_loader, train=False)
             last_learning_rate = float(self.optimizer.param_groups[0].get("lr", self.training_config.learning_rate))
 
             self.history.epochs.append(epoch)
             self.history.train_loss.append(train_loss)
-            self.history.train_metric.append(train_loss)
+            self.history.train_metric.append(train_metric)
             self.history.val_loss.append(val_loss)
-            self.history.val_metric.append(val_result.loss if val_result.loss is not None else val_loss)
+            self.history.val_metric.append(val_metric)
             self.history.learning_rate.append(last_learning_rate)
 
-            if val_result.loss is not None and (checkpoint_state is None or val_loss < checkpoint_state["val_loss"]):
+            if checkpoint_state is None or val_loss < checkpoint_state["val_loss"]:
                 checkpoint_state = {"val_loss": val_loss, "epoch": epoch}
                 best_state = {name: value.detach().clone() for name, value in self.model.state_dict().items()}
 
@@ -188,7 +205,8 @@ class Trainer:
                     {
                         "train_loss": train_loss,
                         "val_loss": val_loss,
-                        "val_metric": val_result.loss if val_result.loss is not None else val_loss,
+                        "train_metric": train_metric,
+                        "val_metric": val_metric,
                         "learning_rate": last_learning_rate,
                     },
                 )

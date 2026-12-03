@@ -96,12 +96,14 @@ class TrainingViewWidget(QWidget):
         self.progress_bar.setValue(0)
         self.train_loss_label = QLabel("Train loss: —")
         self.val_loss_label = QLabel("Val loss: —")
+        self.metric_label = QLabel("Val metric: —")
         self.lr_label = QLabel("LR: —")
         progress_layout.addWidget(self.status_label)
         progress_layout.addWidget(self.epoch_label)
         progress_layout.addWidget(self.progress_bar)
         progress_layout.addWidget(self.train_loss_label)
         progress_layout.addWidget(self.val_loss_label)
+        progress_layout.addWidget(self.metric_label)
         progress_layout.addWidget(self.lr_label)
         layout.addWidget(progress_group)
 
@@ -177,6 +179,9 @@ class TrainingViewWidget(QWidget):
         self.epoch_label.setText(f"Epoch: {epoch}")
         self.train_loss_label.setText(f"Train loss: {values.get('train_loss', 0):.4f}")
         self.val_loss_label.setText(f"Val loss: {values.get('val_loss', 0):.4f}")
+        metric = values.get("val_metric")
+        metric_text = f"{float(metric):.4f}" if metric is not None else "—"
+        self.metric_label.setText(f"Val metric: {metric_text}")
         self.lr_label.setText(f"LR: {values.get('learning_rate', 0):.6f}")
         total = self.window.training_config.epochs
         self.progress_bar.setValue(int(epoch / max(total, 1) * 100))

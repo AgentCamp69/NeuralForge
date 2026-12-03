@@ -48,6 +48,29 @@ def test_regression_training_produces_finite_metrics() -> None:
     assert np.isfinite(result.test_result.mse)
 
 
+def test_history_tracks_accuracy_metric_for_classification() -> None:
+    dataset = _dataset(classification=True)
+    trainer = Trainer(
+        config=ModelConfig(input_dim=3, hidden_dims=(8,), output_dim=2),
+        training_config=TrainingConfig(epochs=5, batch_size=16, seed=5),
+    )
+    result = trainer.fit(dataset)
+    assert len(result.history.train_metric) == 5
+    assert all(0.0 <= value <= 1.0 for value in result.history.train_metric)
+    assert all(0.0 <= value <= 1.0 for value in result.history.val_metric)
+
+
+def test_history_tracks_r2_metric_for_regression() -> None:
+    dataset = _dataset(classification=False)
+    trainer = Trainer(
+        config=ModelConfig(input_dim=3, hidden_dims=(8,), output_dim=1, task="regression"),
+        training_config=TrainingConfig(epochs=5, batch_size=16, seed=5),
+    )
+    result = trainer.fit(dataset)
+    assert len(result.history.val_metric) == 5
+    assert all(np.isfinite(value) for value in result.history.val_metric)
+
+
 def test_cancellation_stops_training_early() -> None:
     dataset = _dataset(classification=True)
     trainer = Trainer(
