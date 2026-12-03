@@ -79,7 +79,7 @@ def plot_network(
     ax.set_ylim(-1, 7)
     for spine in ax.spines.values():
         spine.set_visible(False)
-    fig.tight_layout()
+    fig.subplots_adjust(left=0.02, right=0.98, top=0.92, bottom=0.02)
     if output_path is not None:
         path = Path(output_path)
         path.parent.mkdir(parents=True, exist_ok=True)

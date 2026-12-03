@@ -37,6 +37,10 @@ class ModelConfig:
         if self.task not in ("classification", "regression"):
             raise ValueError(f"unsupported task: {self.task}")
 
+    @property
+    def architecture(self) -> tuple[int, ...]:
+        return (self.input_dim, *self.hidden_dims, self.output_dim)
+
 
 @dataclass(slots=True)
 class TrainingConfig:
