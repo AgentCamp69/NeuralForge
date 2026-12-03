@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from neuralforge.core import ModelConfig
+from neuralforge.layers import FeedForwardNetwork
 
 if TYPE_CHECKING:
     from neuralforge.gui.app import MainWindow
@@ -94,8 +95,9 @@ class ModelEditorWidget(QWidget):
             self.info_label.setText(f"Invalid configuration: {exc}")
             return
         self.window.model_config = config
+        parameter_count = FeedForwardNetwork(config).parameter_count
         self.info_label.setText(
-            f"Architecture: {config.architecture} | "
-            f"task: {config.task} | params estimated from weights at training time"
+            f"Architecture: {config.architecture} | task: {config.task} | "
+            f"trainable parameters: {parameter_count:,}"
         )
         self.window.set_status("Model configuration applied")

@@ -67,7 +67,11 @@ class Trainer:
         self.progress_callback = progress_callback
         seed_everything(self.training_config.seed)
         self.model = (model if model is not None else FeedForwardNetwork(self.model_config)).to(self.device)
-        self.loss_function = make_loss(default_loss(self.model_config.task))
+        self.loss_function = make_loss(
+            self.training_config.loss or default_loss(self.model_config.task),
+            self.model_config.task,
+            self.model_config.output_activation,
+        )
         self.optimizer = create_optimizer(
             self.model.parameters(),
             self.training_config.optimizer,

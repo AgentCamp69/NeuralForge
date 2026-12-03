@@ -29,10 +29,10 @@ def test_sgd_follows_analytical_gradient() -> None:
 
 
 def test_losses_have_expected_values() -> None:
-    cross_entropy = make_loss(default_loss("classification"))
+    cross_entropy = make_loss(default_loss("classification"), "classification")
     logits = torch.tensor([[10.0, 0.0], [0.0, 10.0]])
     assert cross_entropy(logits, torch.tensor([0, 1])).item() < 0.001
-    mse = make_loss(default_loss("regression"))
+    mse = make_loss(default_loss("regression"), "regression")
     assert mse(torch.tensor([1.0, 3.0]), torch.tensor([0.0, 1.0])).item() == pytest.approx(2.5)
 
 
