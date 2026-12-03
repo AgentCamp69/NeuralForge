@@ -77,7 +77,15 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.experiment_history_view, "Experiment History")
         layout.addWidget(self.tabs)
 
+        self.tabs.currentChanged.connect(self._refresh_current_tab)
         self.statusBar().showMessage("Ready. CPU by default; CUDA is used automatically when available.")
+
+    def _refresh_current_tab(self, index: int) -> None:
+        widget = self.tabs.widget(index)
+        if widget is self.saved_models_view:
+            self.saved_models_view.refresh()
+        elif widget is self.experiment_history_view:
+            self.experiment_history_view.refresh()
 
     def set_status(self, message: str) -> None:
         self.statusBar().showMessage(message)

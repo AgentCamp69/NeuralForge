@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 
 
 def plot_history(
@@ -15,8 +13,12 @@ def plot_history(
     output_path: str | Path | None = None,
     *,
     title: str = "Training Progress",
-) -> plt.Figure:
-    """Plot training and validation loss/accuracy from a history snapshot."""
+) -> Figure:
+    """Build a loss/metric chart from a history snapshot.
+
+    The figure is created directly instead of through ``pyplot`` so importing
+    this module never changes the active Matplotlib backend.
+    """
     required = {"epochs", "train_loss", "val_loss"}
     if not required.issubset(history):
         raise ValueError(f"history must contain keys: {sorted(required)}")
@@ -25,13 +27,15 @@ def plot_history(
     val_loss = history["val_loss"]
     has_metric = "train_metric" in history and "val_metric" in history
 
-    fig, axes = plt.subplots(1, 2 if has_metric else 1, figsize=(8 if has_metric else 5, 4), squeeze=False)
+    fig = Figure(figsize=(8 if has_metric else 5, 4), dpi=100)
+    FigureCanvasAgg(fig)
+    axes = fig.subplots(1, 2 if has_metric else 1, squeeze=False)
     loss_ax = axes[0, 0]
     loss_ax.plot(epochs, train_loss, label="train loss", color="#3498db")
     loss_ax.plot(epochs, val_loss, label="validation loss", color="#e74c3c")
     loss_ax.set_xlabel("epoch")
     loss_ax.set_ylabel("loss")
-    loss_ax.set_title(f"{title} — Loss")
+    loss_ax.set_title(f"{title} - Loss")
     loss_ax.legend()
     loss_ax.grid(True, alpha=0.3)
 
@@ -41,7 +45,7 @@ def plot_history(
         metric_ax.plot(epochs, history["val_metric"], label="validation metric", color="#f39c12")
         metric_ax.set_xlabel("epoch")
         metric_ax.set_ylabel("metric")
-        metric_ax.set_title(f"{title} — Metric")
+        metric_ax.set_title(f"{title} - Metric")
         metric_ax.legend()
         metric_ax.grid(True, alpha=0.3)
 
@@ -62,5 +66,4 @@ def save_history_plot(
     fig = plot_history(history, title=title)
     saved = Path(output_path)
     fig.savefig(saved, dpi=120, bbox_inches="tight")
-    plt.close(fig)
     return saved

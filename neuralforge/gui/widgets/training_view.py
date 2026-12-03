@@ -166,8 +166,8 @@ class TrainingViewWidget(QWidget):
     def cancel_training(self) -> None:
         if self.worker is not None:
             self.worker.cancel()
-            self.cancel_button.setEnabled(False)
-            self.status_label.setText("Cancelling…")
+        self.cancel_button.setEnabled(False)
+        self.status_label.setText("Cancelling…")
 
     def _on_started(self) -> None:
         self.window.set_status("Training started")

@@ -4,26 +4,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-
-NodePos = tuple[float, float]
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
+from matplotlib.patches import Circle
 
 
-def _layer_positions(layer_sizes: list[int], height: float = 6.0) -> list[list[NodePos]]:
-    positions: list[list[NodePos]] = []
+def _layer_positions(layer_sizes: list[int], height: float = 6.0) -> list[list[tuple[float, float]]]:
+    positions: list[list[tuple[float, float]]] = []
     for size in layer_sizes:
-        layer_x = [0.0] * size
         if size == 1:
-            layer_x = [0.5]
+            ys = [height / 2]
         else:
-            spacing = height / max(size - 1, 1)
-            layer_x = [index * spacing for index in range(size)]
-            layer_x = [value / (size - 1) * height for value in layer_x]
-            layer_x = [height / 2 - value for value in layer_x]
-        positions.append([(float(index), float(y)) for index, y in enumerate(layer_x)])
+            spacing = height / (size - 1)
+            ys = [height / 2 - index * spacing for index in range(size)]
+        positions.append([(float(index), float(y)) for index, y in enumerate(ys)])
     return positions
 
 
@@ -34,18 +28,20 @@ def plot_network(
     title: str = "Network Architecture",
     node_color: str = "#3498db",
     edge_color: str = "#bdc3c7",
-    node_radius: float = 0.08,
-) -> plt.Figure:
+    node_radius: float = 0.18,
+) -> Figure:
     """Draw a fully connected feedforward network diagram."""
     if len(layer_sizes) < 2 or any(size <= 0 for size in layer_sizes):
         raise ValueError("layer_sizes must contain at least two positive widths")
-    fig, ax = plt.subplots(figsize=(max(6, 1.2 * len(layer_sizes)), 6))
+    fig = Figure(figsize=(max(6, 1.4 * len(layer_sizes)), 6), dpi=100)
+    FigureCanvasAgg(fig)
+    ax = fig.subplots()
     positions = _layer_positions(layer_sizes)
 
-    max_width = max(layer_sizes)
+    max_height = max(layer_sizes)
     for layer_index, layer_positions in enumerate(positions):
         for node_index, (x, y) in enumerate(layer_positions):
-            circle = plt.Circle(
+            circle = Circle(
                 (x, y),
                 node_radius,
                 color=node_color,
@@ -54,14 +50,14 @@ def plot_network(
                 zorder=3,
             )
             ax.add_patch(circle)
-            label = "x" if layer_index == 0 else ("ŷ" if layer_index == len(layer_sizes) - 1 else "h")
+            label = "x" if layer_index == 0 else ("y" if layer_index == len(layer_sizes) - 1 else "h")
             ax.text(
                 x,
                 y,
                 f"{label}\n{node_index + 1}",
                 ha="center",
                 va="center",
-                fontsize=8,
+                fontsize=7,
                 color="white",
                 zorder=4,
             )
@@ -75,7 +71,7 @@ def plot_network(
     ax.set_title(title, fontsize=13, pad=15)
     ax.set_xticks([])
     ax.set_yticks([])
-    ax.set_xlim(-1, max_width)
+    ax.set_xlim(-1, max_height + 1)
     ax.set_ylim(-1, 7)
     for spine in ax.spines.values():
         spine.set_visible(False)
@@ -96,5 +92,4 @@ def save_network_plot(
     fig = plot_network(layer_sizes, title=title)
     saved = Path(output_path)
     fig.savefig(saved, dpi=120, bbox_inches="tight")
-    plt.close(fig)
     return saved
