@@ -13,8 +13,10 @@ from pathlib import Path
 from typing import Any
 
 import torch
+from numpy.typing import NDArray
 
 from neuralforge.core.config import ModelConfig, TrainingConfig
+from neuralforge.data.normalizer import StandardNormalizer
 
 
 @dataclass(slots=True)
@@ -25,6 +27,11 @@ class Checkpoint:
     metrics: dict[str, Any] = field(default_factory=dict)
     checkpoint_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     epoch_count: int = 0
+    dataset_name: str = ""
+    feature_names: tuple[str, ...] = ()
+    class_names: tuple[str, ...] | None = None
+    normalizer_mean: list[float] | None = None
+    normalizer_scale: list[float] | None = None
 
 
 @dataclass(slots=True)
@@ -68,6 +75,11 @@ class ModelStore:
             "model_config": asdict(checkpoint.model_config),
             "training_config": asdict(checkpoint.training_config),
             "metrics": checkpoint.metrics,
+            "dataset_name": checkpoint.dataset_name,
+            "feature_names": list(checkpoint.feature_names),
+            "class_names": list(checkpoint.class_names) if checkpoint.class_names else None,
+            "normalizer_mean": checkpoint.normalizer_mean,
+            "normalizer_scale": checkpoint.normalizer_scale,
         }
         _atomic_write_json(path.with_suffix(".json"), payload)
         tensors = {
@@ -90,6 +102,7 @@ class ModelStore:
         model_config = ModelConfig(**metadata["model_config"])
         training_config = TrainingConfig(**metadata["training_config"])
         state_dict = torch.load(source, map_location="cpu", weights_only=True)
+        class_names = metadata.get("class_names")
         return Checkpoint(
             model_config=model_config,
             training_config=training_config,
@@ -97,6 +110,11 @@ class ModelStore:
             metrics=metadata.get("metrics", {}),
             checkpoint_id=metadata["checkpoint_id"],
             epoch_count=int(metadata.get("epoch_count", 0)),
+            dataset_name=metadata.get("dataset_name", ""),
+            feature_names=tuple(metadata.get("feature_names", [])),
+            class_names=tuple(class_names) if class_names else None,
+            normalizer_mean=metadata.get("normalizer_mean"),
+            normalizer_scale=metadata.get("normalizer_scale"),
         )
 
     def record_experiment(self, record: ExperimentRecord) -> None:
@@ -125,3 +143,52 @@ def load_checkpoint(
     directory: str | Path | None = None,
 ) -> Checkpoint:
     return ModelStore(directory).load_checkpoint(checkpoint_id)
+
+
+@dataclass(slots=True)
+class RestoredModel:
+    """A trained model ready to predict, with its saved normalizer applied."""
+
+    model: Any
+    normalizer: StandardNormalizer | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def predict(self, features: NDArray[np.generic]) -> NDArray[np.generic]:
+        """Predict class labels (classification) or values (regression)."""
+        import numpy as np
+
+        x = np.asarray(features, dtype=np.float32)
+        if x.ndim == 1:
+            x = x.reshape(1, -1)
+        if self.normalizer is not None:
+            x = self.normalizer.transform(x)
+        self.model.eval()
+        with torch.no_grad():
+            outputs = self.model(torch.from_numpy(x))
+        values = outputs.numpy()
+        if values.shape[1] == 1:
+            return values.ravel()
+        return values.argmax(axis=1)
+
+
+def restore_model(checkpoint: Checkpoint) -> RestoredModel:
+    """Rebuild a runnable model from a checkpoint, including its normalizer."""
+    from neuralforge.layers import FeedForwardNetwork
+
+    model = FeedForwardNetwork(checkpoint.model_config)
+    model.load_state_dict(checkpoint.state_dict)
+    normalizer = None
+    if checkpoint.normalizer_mean is not None and checkpoint.normalizer_scale is not None:
+        normalizer = StandardNormalizer(
+            mean_=torch.tensor(checkpoint.normalizer_mean, dtype=torch.float32).numpy(),
+            scale_=torch.tensor(checkpoint.normalizer_scale, dtype=torch.float32).numpy(),
+        )
+    metadata = {
+        "checkpoint_id": checkpoint.checkpoint_id,
+        "dataset_name": checkpoint.dataset_name,
+        "feature_names": checkpoint.feature_names,
+        "class_names": checkpoint.class_names,
+        "epoch_count": checkpoint.epoch_count,
+        "metrics": checkpoint.metrics,
+    }
+    return RestoredModel(model=model, normalizer=normalizer, metadata=metadata)

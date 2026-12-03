@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from neuralforge.storage import ModelStore, load_checkpoint
+from neuralforge.storage import ModelStore, load_checkpoint, restore_model
 
 if TYPE_CHECKING:
     from neuralforge.gui.app import MainWindow
@@ -63,7 +63,7 @@ class SavedModelsViewWidget(QWidget):
                         {
                             "id": checkpoint.checkpoint_id,
                             "epoch": checkpoint.epoch_count,
-                            "dataset": checkpoint.model_config,  # placeholder; dataset not stored
+                            "dataset": checkpoint.dataset_name or "—",
                             "task": checkpoint.model_config.task,
                             "accuracy": metrics.get("accuracy"),
                             "path": path,
@@ -84,7 +84,7 @@ class SavedModelsViewWidget(QWidget):
             self.table.insertRow(row)
             self.table.setItem(row, 0, QTableWidgetItem(entry["id"]))
             self.table.setItem(row, 1, QTableWidgetItem(str(entry["epoch"])))
-            self.table.setItem(row, 2, QTableWidgetItem("—"))
+            self.table.setItem(row, 2, QTableWidgetItem(entry["dataset"]))
             self.table.setItem(row, 3, QTableWidgetItem(entry["task"]))
             acc = entry["accuracy"]
             self.table.setItem(row, 4, QTableWidgetItem(f"{float(acc):.4f}" if acc is not None else "—"))
@@ -105,16 +105,15 @@ class SavedModelsViewWidget(QWidget):
         checkpoint_id = item.text()
         try:
             checkpoint = load_checkpoint(checkpoint_id)
-            from neuralforge.layers import FeedForwardNetwork
-
-            model = FeedForwardNetwork(checkpoint.model_config)
-            model.load_state_dict(checkpoint.state_dict)
+            restored = restore_model(checkpoint)
             self.window.model_config = checkpoint.model_config
+            self.window.restored_model = restored
             self.window.model_editor.refresh_from_dataset()
             self.window.set_status(f"Loaded checkpoint {checkpoint_id}")
             self.detail_label.setText(
                 f"Loaded {checkpoint_id}: {checkpoint.model_config.architecture}, "
-                f"{checkpoint.epoch_count} epochs, metrics: {checkpoint.metrics}"
+                f"{checkpoint.epoch_count} epochs, dataset: {checkpoint.dataset_name or '—'}, "
+                f"metrics: {checkpoint.metrics}"
             )
         except Exception as exc:  # noqa: BLE001
             from PySide6.QtWidgets import QMessageBox

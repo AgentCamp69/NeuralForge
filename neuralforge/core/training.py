@@ -223,6 +223,15 @@ class Trainer:
                     state_dict={key: value.detach().cpu().clone() for key, value in self.model.state_dict().items()},
                     metrics=test_result.summary(),
                     epoch_count=epoch,
+                    dataset_name=dataset.name,
+                    feature_names=dataset.feature_names,
+                    class_names=dataset.class_names,
+                    normalizer_mean=(
+                        dataset.normalizer.mean_.tolist() if dataset.normalizer is not None else None
+                    ),
+                    normalizer_scale=(
+                        dataset.normalizer.scale_.tolist() if dataset.normalizer is not None else None
+                    ),
                 )
                 checkpoint_path = save_checkpoint(checkpoint)
             except Exception as exc:  # checkpoint failures must not invalidate a trained model

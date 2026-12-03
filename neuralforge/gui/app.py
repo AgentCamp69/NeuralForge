@@ -47,6 +47,7 @@ class MainWindow(QMainWindow):
 
         self.model_store = ModelStore()
         self.dataset = None
+        self.restored_model = None
         self.training_config = TrainingConfig()
         self.model_config = ModelConfig(input_dim=4, output_dim=3)
         self.worker_thread: QThread | None = None
