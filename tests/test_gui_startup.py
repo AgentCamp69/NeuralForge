@@ -37,12 +37,10 @@ def test_dataset_manager_loads_builtin(qapp) -> None:
 
 def test_model_editor_refresh_from_dataset(qapp) -> None:
     window = MainWindow()
-    data = split_dataset(
-        np.random.default_rng(0).normal(size=(60, 3)).astype(np.float32),
-        np.arange(60) % 2,
-        task="classification",
-        seed=1,
-    )
+    rng = np.random.default_rng(0)
+    features = rng.normal(size=(60, 3)).astype(np.float32)
+    labels = (features[:, 0] > 0).astype(np.int64)
+    data = split_dataset(features, labels, task="classification", seed=1)
     window.dataset = data
     window.model_editor.refresh_from_dataset()
     assert window.model_config.input_dim == 3
@@ -51,12 +49,10 @@ def test_model_editor_refresh_from_dataset(qapp) -> None:
 
 
 def test_training_worker_runs_and_completes(qapp) -> None:
-    data = split_dataset(
-        np.random.default_rng(0).normal(size=(60, 3)).astype(np.float32),
-        np.arange(60) % 2,
-        task="classification",
-        seed=1,
-    )
+    rng = np.random.default_rng(0)
+    features = rng.normal(size=(120, 3)).astype(np.float32)
+    labels = (features[:, 0] > 0).astype(np.int64)
+    data = split_dataset(features, labels, task="classification", seed=1)
     results = {}
 
     def on_finished(payload):
@@ -66,8 +62,8 @@ def test_training_worker_runs_and_completes(qapp) -> None:
         results["error"] = message
 
     worker = TrainingWorker(
-        ModelConfig(input_dim=3, hidden_dims=(4,), output_dim=2),
-        TrainingConfig(epochs=5, batch_size=16, seed=1),
+        ModelConfig(input_dim=3, hidden_dims=(8,), output_dim=2),
+        TrainingConfig(epochs=40, batch_size=16, learning_rate=0.05, seed=1),
         data,
         device="cpu",
     )
@@ -75,5 +71,5 @@ def test_training_worker_runs_and_completes(qapp) -> None:
     worker.error.connect(on_error)
     worker.run()
     assert "payload" in results
-    assert results["payload"]["epochs"] == 5
-    assert results["payload"]["test"]["accuracy"] > 0.5
+    assert results["payload"]["epochs"] == 40
+    assert results["payload"]["test"]["accuracy"] > 0.8

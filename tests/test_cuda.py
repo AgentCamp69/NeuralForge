@@ -6,7 +6,6 @@ suite still runs on CPU-only hardware.
 
 from __future__ import annotations
 
-import numpy as np
 import pytest
 import torch
 

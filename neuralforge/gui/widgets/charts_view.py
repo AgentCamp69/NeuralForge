@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from neuralforge.core import ModelConfig
 from neuralforge.visualization import save_history_plot, save_network_plot
 
 if TYPE_CHECKING:

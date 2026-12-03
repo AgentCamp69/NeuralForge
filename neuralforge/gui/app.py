@@ -3,30 +3,22 @@
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication,
-    QFileDialog,
-    QHBoxLayout,
     QLabel,
     QMainWindow,
-    QMessageBox,
-    QPushButton,
-    QSplitter,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from neuralforge.core import ModelConfig, TrainingConfig, resolve_device
-from neuralforge.data import load_builtin, load_csv
+from neuralforge.core import ModelConfig, TrainingConfig
 from neuralforge.gui.theme import STYLE_SHEET
 from neuralforge.gui.training_worker import TrainingWorker
 from neuralforge.storage import ModelStore
-from neuralforge.visualization import save_history_plot, save_network_plot
 
 from .widgets.dashboard import DashboardWidget
 from .widgets.dataset_manager import DatasetManagerWidget

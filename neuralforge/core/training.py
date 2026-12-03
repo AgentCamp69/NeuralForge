@@ -17,7 +17,7 @@ from neuralforge.data import DatasetBundle
 from neuralforge.layers import FeedForwardNetwork
 from neuralforge.metrics import EvaluationResult, evaluate_predictions
 from neuralforge.optimizers import create_optimizer
-from neuralforge.storage import Checkpoint, load_checkpoint, save_checkpoint
+from neuralforge.storage import Checkpoint, save_checkpoint
 
 ProgressCallback = Callable[[int, dict[str, float | str]], None]
 

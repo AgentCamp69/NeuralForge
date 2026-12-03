@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import torch
 from numpy.typing import NDArray
 
@@ -155,8 +156,6 @@ class RestoredModel:
 
     def predict(self, features: NDArray[np.generic]) -> NDArray[np.generic]:
         """Predict class labels (classification) or values (regression)."""
-        import numpy as np
-
         x = np.asarray(features, dtype=np.float32)
         if x.ndim == 1:
             x = x.reshape(1, -1)
