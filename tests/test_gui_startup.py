@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -87,10 +88,9 @@ def test_saved_models_prune_control_removes_old_checkpoints(qapp, tmp_path, monk
             training_config=TrainingConfig(epochs=1, seed=index),
             state_dict={"weight": torch.zeros(2, 4)},
             checkpoint_id=f"ckpt{index:02d}",
+            created_at=datetime.datetime(2026, 1, 1, 0, 0, index).isoformat(),
         )
-        path = store.save_checkpoint(checkpoint)
-        stamp = 1_700_000_000 + index
-        os.utime(path, (stamp, stamp))
+        store.save_checkpoint(checkpoint)
 
     window = MainWindow()
     view = window.saved_models_view
@@ -103,6 +103,27 @@ def test_saved_models_prune_control_removes_old_checkpoints(qapp, tmp_path, monk
     assert view.table.rowCount() == 1
     assert "Removed 2 old checkpoint(s)" in window.statusBar().currentMessage()
     assert sorted(path.stem for path in (tmp_path / ".neuralforge" / "models").glob("*.ckpt")) == ["ckpt02"]
+    window.close()
+
+
+def test_saved_models_retention_control_persists_the_policy(qapp, tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    window = MainWindow()
+    view = window.saved_models_view
+
+    view.retention_spin.setValue(5)
+
+    assert ModelStore().retention == 5
+    assert "newest 5 checkpoints" in view.policy_label.text()
+
+    # A new window reads the persisted policy back.
+    other = MainWindow()
+    assert other.saved_models_view.retention_spin.value() == 5
+    other.close()
+
+    view.retention_spin.setValue(0)
+    assert ModelStore().retention is None
+    assert "off" in view.policy_label.text()
     window.close()
 
 

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from neuralforge.storage import ModelStore, load_checkpoint, restore_model
+from neuralforge.storage import ModelStore, list_checkpoints, load_checkpoint, restore_model
 
 if TYPE_CHECKING:
     from neuralforge.gui.app import MainWindow
@@ -47,6 +47,23 @@ class SavedModelsViewWidget(QWidget):
         button_layout.addWidget(prune_button)
         layout.addLayout(button_layout)
 
+        policy_layout = QHBoxLayout()
+        policy_layout.addWidget(QLabel("Automatic retention"))
+        self.retention_spin = QSpinBox()
+        self.retention_spin.setRange(0, 1000)
+        self.retention_spin.setValue(0)
+        self.retention_spin.setSpecialValueText("off")
+        self.retention_spin.setToolTip(
+            "Delete the oldest checkpoints automatically after every training run "
+            "(0 turns automatic pruning off)"
+        )
+        self.retention_spin.valueChanged.connect(self._apply_retention)
+        policy_layout.addWidget(self.retention_spin)
+        self.policy_label = QLabel("Automatic retention is off")
+        policy_layout.addWidget(self.policy_label)
+        policy_layout.addStretch()
+        layout.addLayout(policy_layout)
+
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Checkpoint ID", "Epoch", "Dataset", "Task", "Test Accuracy"])
         self.table.horizontalHeader().setStretchLastSection(True)
@@ -59,12 +76,26 @@ class SavedModelsViewWidget(QWidget):
 
         layout.addStretch()
 
+        self._show_policy(ModelStore().retention)
+
+    def _show_policy(self, retention: int | None) -> None:
+        """Display the stored retention policy without writing it back."""
+        self.retention_spin.blockSignals(True)
+        self.retention_spin.setValue(retention or 0)
+        self.retention_spin.blockSignals(False)
+        if retention is None:
+            self.policy_label.setText("Automatic retention is off")
+        else:
+            self.policy_label.setText(f"Keeping the newest {retention} checkpoints after every run")
+
     def refresh(self) -> None:
         store = ModelStore()
+        self._show_policy(store.retention)
+
         checkpoints = []
         directory = store.directory
         if directory.exists():
-            for path in sorted(directory.glob("*.ckpt")):
+            for path in list_checkpoints(directory):
                 try:
                     checkpoint = load_checkpoint(path)
                     metrics = checkpoint.metrics or {}
@@ -102,6 +133,21 @@ class SavedModelsViewWidget(QWidget):
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+
+    def _apply_retention(self, value: int) -> None:
+        """Persist the automatic retention policy chosen in the GUI."""
+        keep = value if value > 0 else None
+        try:
+            ModelStore().set_retention(keep)
+        except Exception as exc:  # noqa: BLE001
+            self.window.set_status(f"Could not store the retention policy: {exc}")
+            return
+        if keep is None:
+            self.policy_label.setText("Automatic retention is off")
+            self.window.set_status("Automatic retention disabled")
+        else:
+            self.policy_label.setText(f"Keeping the newest {keep} checkpoints after every run")
+            self.window.set_status(f"Automatic retention set to the newest {keep} checkpoints")
 
     def prune_old_checkpoints(self) -> None:
         """Delete checkpoints older than the configured retention limit."""
