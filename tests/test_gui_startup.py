@@ -4,6 +4,7 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import matplotlib.colors as mpl_colors
 import numpy as np
 import pytest
 from PySide6.QtWidgets import QApplication
@@ -12,6 +13,7 @@ from neuralforge.core import ModelConfig, TrainingConfig
 from neuralforge.data import split_dataset
 from neuralforge.gui.app import MainWindow
 from neuralforge.gui.training_worker import TrainingWorker
+from neuralforge.gui.widgets.charts_view import PANEL, TEXT, _ChartCanvas, _MetricCanvas
 
 
 @pytest.fixture(scope="module")
@@ -73,3 +75,28 @@ def test_training_worker_runs_and_completes(qapp) -> None:
     assert "payload" in results
     assert results["payload"]["epochs"] == 40
     assert results["payload"]["test"]["accuracy"] > 0.8
+
+
+def test_chart_canvases_render_themed_legends(qapp) -> None:
+    history = {
+        "epochs": [1, 2, 3],
+        "train_loss": [0.9, 0.5, 0.3],
+        "val_loss": [1.0, 0.7, 0.4],
+        "train_metric": [0.55, 0.75, 0.85],
+        "val_metric": [0.50, 0.70, 0.82],
+    }
+
+    loss_canvas = _ChartCanvas("Loss")
+    loss_canvas.plot_curves(history)
+    metric_canvas = _MetricCanvas()
+    metric_canvas.plot_curves(history)
+
+    loss_legend = loss_canvas.axes.get_legend()
+    metric_legend = metric_canvas.axes.get_legend()
+    assert loss_legend is not None
+    assert metric_legend is not None
+    assert [text.get_text() for text in loss_legend.get_texts()] == ["train loss", "validation loss"]
+    assert [text.get_text() for text in metric_legend.get_texts()] == ["train metric", "validation metric"]
+    for legend in (loss_legend, metric_legend):
+        assert legend.get_frame().get_facecolor()[:3] == mpl_colors.to_rgb(PANEL)
+        assert all(text.get_color() == TEXT for text in legend.get_texts())

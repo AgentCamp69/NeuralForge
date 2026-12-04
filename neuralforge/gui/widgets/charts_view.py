@@ -34,9 +34,10 @@ VAL_METRIC_COLOR = "#fab387"
 
 
 def _style_legend(axes) -> None:
+    """Create the legend if needed, then match it to the dark theme."""
     legend = axes.get_legend()
     if legend is None:
-        return
+        legend = axes.legend()
     legend.get_frame().set_facecolor(PANEL)
     legend.get_frame().set_edgecolor(GRID)
     legend.get_frame().set_alpha(0.95)
