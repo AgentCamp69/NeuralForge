@@ -17,7 +17,14 @@ from neuralforge.core import ModelConfig, TrainingConfig, Trainer, TrainingHisto
 from neuralforge.data import DatasetBundle, load_builtin, load_csv, normalize_dataset, split_dataset
 from neuralforge.layers import FeedForwardNetwork
 from neuralforge.metrics import EvaluationResult, evaluate_predictions
-from neuralforge.storage import Checkpoint, ExperimentRecord, ModelStore, load_checkpoint, save_checkpoint
+from neuralforge.storage import (
+    Checkpoint,
+    ExperimentRecord,
+    ModelStore,
+    list_checkpoints,
+    load_checkpoint,
+    save_checkpoint,
+)
 
 __version__ = "0.1.0"
 
@@ -35,6 +42,7 @@ __all__ = [
     "TrainingResult",
     "__version__",
     "evaluate_predictions",
+    "list_checkpoints",
     "load_builtin",
     "load_checkpoint",
     "load_csv",
