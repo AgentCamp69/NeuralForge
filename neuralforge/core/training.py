@@ -61,6 +61,11 @@ class Trainer:
     ) -> None:
         if model is None and config is None:
             raise ValueError("provide either a model or a ModelConfig")
+        if model is not None and not isinstance(model, FeedForwardNetwork):
+            raise TypeError(
+                "model must be a FeedForwardNetwork instance; "
+                "pass a ModelConfig through the 'config' argument instead"
+            )
         self.model_config = config if model is None else model.config
         self.training_config = training_config if training_config is not None else TrainingConfig()
         self.device = resolve_device(str(device) if device is not None else self.training_config.device)
