@@ -47,6 +47,7 @@ class TrainingResult:
     history: TrainingHistory
     test_result: EvaluationResult
     checkpoint_path: Path | None = None
+    checkpoint_id: str | None = None
     cancelled: bool = False
 
 
@@ -224,6 +225,7 @@ class Trainer:
         test_result = self.evaluate_split(dataset.x_test, dataset.y_test)
 
         checkpoint_path: Path | None = None
+        checkpoint_id: str | None = None
         if not self._cancelled:
             try:
                 checkpoint = Checkpoint(
@@ -243,6 +245,7 @@ class Trainer:
                     ),
                 )
                 checkpoint_path = save_checkpoint(checkpoint)
+                checkpoint_id = checkpoint.checkpoint_id
             except Exception as exc:  # checkpoint failures must not invalidate a trained model
                 raise RuntimeError(f"model trained successfully but checkpoint failed: {exc}") from exc
 
@@ -250,5 +253,6 @@ class Trainer:
             history=self.history,
             test_result=test_result,
             checkpoint_path=checkpoint_path,
+            checkpoint_id=checkpoint_id,
             cancelled=self._cancelled,
         )

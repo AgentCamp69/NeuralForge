@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
+import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from neuralforge.core import ModelConfig, TrainingConfig
@@ -46,11 +47,16 @@ class TrainingWorker(QObject):
             )
             self._trainer = trainer
             result = trainer.fit(self.dataset)
+            test = asdict(result.test_result)
+            if test.get("confusion") is not None:
+                # NumPy arrays are not JSON serializable; the GUI stores this payload.
+                test["confusion"] = np.asarray(test["confusion"]).tolist()
             payload = {
                 "cancelled": result.cancelled,
                 "epochs": len(result.history.epochs),
-                "test": asdict(result.test_result),
+                "test": test,
                 "checkpoint": str(result.checkpoint_path) if result.checkpoint_path else None,
+                "checkpoint_id": result.checkpoint_id,
                 "history": result.history.snapshot(),
             }
             self.finished.emit(payload)

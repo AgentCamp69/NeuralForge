@@ -45,19 +45,36 @@ class ExperimentRecord:
     created_at: str = field(default_factory=lambda: datetime.datetime.now().isoformat())
 
 
-def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+def _json_default(value: Any) -> Any:
+    """Convert NumPy values so experiment payloads stay JSON serializable."""
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.floating):
+        return float(value)
+    if isinstance(value, np.bool_):
+        return bool(value)
+    raise TypeError(f"object of type {type(value).__name__} is not JSON serializable")
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
     directory = path.parent
     directory.mkdir(parents=True, exist_ok=True)
     fd, temporary_name = tempfile.mkstemp(prefix=f".{path.stem}.", suffix=".tmp", dir=str(directory))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2, sort_keys=True)
+            handle.write(text)
         shutil.move(temporary_name, str(path))
     finally:
         try:
             Path(temporary_name).unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    _atomic_write_text(path, json.dumps(payload, indent=2, sort_keys=True, default=_json_default))
 
 
 class ModelStore:
@@ -119,7 +136,7 @@ class ModelStore:
         )
 
     def record_experiment(self, record: ExperimentRecord) -> None:
-        line = json.dumps(asdict(record), sort_keys=True)
+        line = json.dumps(asdict(record), sort_keys=True, default=_json_default)
         with self.history_path.open("a", encoding="utf-8") as handle:
             handle.write(line + "\n")
 

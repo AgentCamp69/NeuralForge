@@ -193,13 +193,21 @@ class TrainingViewWidget(QWidget):
         self.cancel_button.setEnabled(False)
         self.progress_bar.setValue(100)
         test = payload.get("test", {})
+        checkpoint_id = payload.get("checkpoint_id") or ""
+        checkpoint_path = payload.get("checkpoint") or ""
         lines = [
             f"Epochs: {payload.get('epochs', 0)}",
             f"Cancelled: {payload.get('cancelled', False)}",
-            f"Checkpoint: {payload.get('checkpoint') or 'none'}",
+            f"Checkpoint: {checkpoint_id or 'none'}",
         ]
         if test.get("accuracy") is not None:
             lines.append(f"Test accuracy: {float(test['accuracy']):.4f}")
+        if test.get("precision") is not None:
+            lines.append(f"Test precision (macro): {float(test['precision']):.4f}")
+        if test.get("recall") is not None:
+            lines.append(f"Test recall (macro): {float(test['recall']):.4f}")
+        if test.get("f1") is not None:
+            lines.append(f"Test F1 (macro): {float(test['f1']):.4f}")
         if test.get("loss") is not None:
             lines.append(f"Test loss: {float(test['loss']):.4f}")
         if test.get("mae") is not None:
@@ -209,28 +217,35 @@ class TrainingViewWidget(QWidget):
         if test.get("r2") is not None:
             lines.append(f"Test R²: {float(test['r2']):.4f}")
         self.result_label.setText("\n".join(lines))
+        self.result_label.setToolTip(checkpoint_path if checkpoint_path else "")
         self.window.evaluation_view.set_result(test)
         self.window.charts_view.set_history(payload.get("history", {}))
         self.window.saved_models_view.refresh()
-        self.window.experiment_history_view.refresh()
+        history_error: str | None = None
         try:
             from neuralforge.storage import ExperimentRecord, ModelStore
 
             test = payload.get("test", {})
             ModelStore().record_experiment(
                 ExperimentRecord(
-                    checkpoint_id=payload.get("checkpoint") or "",
+                    checkpoint_id=checkpoint_id,
                     dataset_name=(self.window.dataset.name if self.window.dataset else "unknown"),
                     model_config=asdict(self.window.model_config),
                     training_config=asdict(self.window.training_config),
                     metrics=test,
                 )
             )
-        except Exception:  # noqa: BLE001 - history recording must not break training
-            pass
+        except Exception as exc:  # noqa: BLE001 - history recording must not break training
+            history_error = str(exc)
+        self.window.experiment_history_view.refresh()
         status = "cancelled" if payload.get("cancelled") else "finished"
         self.status_label.setText(f"Training {status}")
-        self.window.set_status(f"Training {status}")
+        if history_error:
+            self.window.set_status(
+                f"Training {status}; experiment history was not recorded: {history_error}"
+            )
+        else:
+            self.window.set_status(f"Training {status}")
 
     def _on_error(self, message: str) -> None:
         self.start_button.setEnabled(True)

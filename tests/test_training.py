@@ -104,6 +104,20 @@ def test_trainer_rejects_a_config_passed_as_the_model_argument() -> None:
         Trainer(ModelConfig(input_dim=3, output_dim=2))
 
 
+def test_training_result_exposes_the_checkpoint_id(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    dataset = _dataset(classification=True)
+    trainer = Trainer(
+        config=ModelConfig(input_dim=3, hidden_dims=(8,), output_dim=2),
+        training_config=TrainingConfig(epochs=2, batch_size=16, seed=5),
+    )
+    result = trainer.fit(dataset)
+    assert result.checkpoint_id is not None
+    assert result.checkpoint_path is not None
+    assert result.checkpoint_path.stem == result.checkpoint_id
+    assert (tmp_path / ".neuralforge" / "models" / f"{result.checkpoint_id}.ckpt").exists()
+
+
 def test_checkpoint_save_and_load_roundtrip(tmp_path: Path) -> None:
     from neuralforge.storage import Checkpoint, load_checkpoint, save_checkpoint
 
