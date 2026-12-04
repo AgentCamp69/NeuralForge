@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import datetime
-import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import matplotlib.colors as mpl_colors
 import numpy as np
 import pytest
 import torch
-from PySide6.QtWidgets import QApplication
 
 from neuralforge.core import ModelConfig, TrainingConfig
 from neuralforge.data import split_dataset
@@ -16,12 +13,6 @@ from neuralforge.gui.app import MainWindow
 from neuralforge.gui.training_worker import TrainingWorker
 from neuralforge.gui.widgets.charts_view import PANEL, TEXT, _ChartCanvas, _MetricCanvas
 from neuralforge.storage import Checkpoint, ModelStore
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    app = QApplication.instance() or QApplication([])
-    yield app
 
 
 def test_main_window_opens(qapp) -> None:
