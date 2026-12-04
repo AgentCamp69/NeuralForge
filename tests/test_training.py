@@ -3,11 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 
 from neuralforge.core import ModelConfig, TrainingConfig
 from neuralforge.core.training import Trainer
 from neuralforge.data import DatasetBundle, normalize_dataset, split_dataset
+from neuralforge.layers import FeedForwardNetwork
 
 
 def _dataset(classification: bool = True, samples: int = 80, seed: int = 1) -> DatasetBundle:
@@ -80,6 +82,26 @@ def test_cancellation_stops_training_early() -> None:
     result = trainer.fit(dataset)
     assert result.cancelled
     assert len(result.history.epochs) < 50
+
+
+def test_trainer_accepts_prebuilt_model_without_config() -> None:
+    """A pre-built model must supply its own config; the GUI worker relies on this."""
+    dataset = _dataset(classification=True)
+    model_config = ModelConfig(input_dim=3, hidden_dims=(8,), output_dim=2)
+    trainer = Trainer(
+        model=FeedForwardNetwork(model_config),
+        training_config=TrainingConfig(epochs=5, batch_size=16, seed=5),
+    )
+    assert trainer.model_config == model_config
+    result = trainer.fit(dataset)
+    assert result.history.epochs[-1] == 5
+    assert result.test_result.sample_count == len(dataset.y_test)
+
+
+def test_trainer_rejects_a_config_passed_as_the_model_argument() -> None:
+    """A ModelConfig in the first positional slot must fail with a clear message."""
+    with pytest.raises(TypeError, match="FeedForwardNetwork"):
+        Trainer(ModelConfig(input_dim=3, output_dim=2))
 
 
 def test_checkpoint_save_and_load_roundtrip(tmp_path: Path) -> None:

@@ -13,6 +13,7 @@ from neuralforge.core import ModelConfig, TrainingConfig
 from neuralforge.core.runtime import resolve_device
 from neuralforge.core.training import Trainer
 from neuralforge.data import load_builtin
+from neuralforge.layers import FeedForwardNetwork
 
 cuda_available = torch.cuda.is_available()
 requires_cuda = pytest.mark.skipif(not cuda_available, reason="CUDA is not available")
@@ -52,4 +53,12 @@ def test_cuda_model_parameters_stay_on_cuda() -> None:
         training_config=TrainingConfig(epochs=2, device="cuda", seed=1),
     )
     trainer.fit(dataset)
+    assert all(parameter.is_cuda for parameter in trainer.model.parameters())
+
+
+@requires_cuda
+def test_supplied_model_is_moved_to_cuda() -> None:
+    """A caller-provided model must be placed on the requested device."""
+    model = FeedForwardNetwork(ModelConfig(input_dim=4, output_dim=3))
+    trainer = Trainer(model=model, training_config=TrainingConfig(epochs=1, device="cuda", seed=1))
     assert all(parameter.is_cuda for parameter in trainer.model.parameters())
