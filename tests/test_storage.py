@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import datetime
+import json
 import os
 from pathlib import Path
 
@@ -14,6 +16,7 @@ from neuralforge.storage import (
     Checkpoint,
     ExperimentRecord,
     ModelStore,
+    list_checkpoints,
     load_checkpoint,
     restore_model,
     save_checkpoint,
@@ -116,7 +119,7 @@ def test_load_missing_checkpoint_raises(tmp_path: Path) -> None:
 
 
 def _store_checkpoints(store: ModelStore, count: int) -> list[str]:
-    """Save `count` checkpoints with distinct, increasing modification times."""
+    """Save `count` checkpoints with distinct, increasing creation times."""
     ids: list[str] = []
     for index in range(count):
         checkpoint = Checkpoint(
@@ -124,10 +127,9 @@ def _store_checkpoints(store: ModelStore, count: int) -> list[str]:
             training_config=TrainingConfig(epochs=1, seed=index),
             state_dict={"weight": torch.zeros(2, 4)},
             checkpoint_id=f"ckpt{index:02d}",
+            created_at=datetime.datetime(2026, 1, 1, 0, 0, index).isoformat(),
         )
-        path = store.save_checkpoint(checkpoint)
-        stamp = 1_700_000_000 + index
-        os.utime(path, (stamp, stamp))
+        store.save_checkpoint(checkpoint)
         store.record_experiment(
             ExperimentRecord(
                 checkpoint_id=checkpoint.checkpoint_id,
@@ -176,3 +178,129 @@ def test_prune_checkpoints_rejects_a_negative_limit(tmp_path: Path) -> None:
     store = ModelStore(tmp_path)
     with pytest.raises(ValueError, match="keep must be non-negative"):
         store.prune_checkpoints(keep=-1)
+
+
+def test_list_checkpoints_returns_the_newest_first(tmp_path: Path) -> None:
+    store = ModelStore(tmp_path)
+    ids = _store_checkpoints(store, 3)
+
+    assert [path.stem for path in list_checkpoints(tmp_path)] == list(reversed(ids))
+
+
+def test_retention_policy_prunes_on_save_and_keeps_the_newest(tmp_path: Path) -> None:
+    store = ModelStore(tmp_path)
+    store.set_retention(2)
+
+    ids = _store_checkpoints(store, 4)
+
+    assert sorted(path.stem for path in tmp_path.glob("*.ckpt")) == ids[2:]
+    assert sorted(path.stem for path in tmp_path.glob("*.json")) == ids[2:]
+    assert [record.checkpoint_id for record in store.experiment_history()] == ids[2:]
+
+
+def test_retention_policy_survives_a_new_store_instance(tmp_path: Path) -> None:
+    ModelStore(tmp_path).set_retention(3)
+
+    reopened = ModelStore(tmp_path)
+
+    assert reopened.retention == 3
+
+
+def test_retention_policy_can_be_switched_off(tmp_path: Path) -> None:
+    store = ModelStore(tmp_path)
+    store.set_retention(1)
+    store.set_retention(None)
+
+    assert ModelStore(tmp_path).retention is None
+    ids = _store_checkpoints(store, 3)
+    assert sorted(path.stem for path in tmp_path.glob("*.ckpt")) == ids
+
+
+def test_retention_override_does_not_change_the_persisted_policy(tmp_path: Path) -> None:
+    store = ModelStore(tmp_path)
+    store.set_retention(5)
+
+    ModelStore(tmp_path, retention=1).save_checkpoint(
+        Checkpoint(
+            model_config=ModelConfig(input_dim=4, output_dim=3),
+            training_config=TrainingConfig(epochs=1),
+            state_dict={"weight": torch.zeros(2, 4)},
+            checkpoint_id="override",
+        )
+    )
+
+    assert ModelStore(tmp_path).retention == 5
+
+
+def test_retention_policy_rejects_a_limit_below_one(tmp_path: Path) -> None:
+    store = ModelStore(tmp_path)
+    with pytest.raises(ValueError, match="retention must be at least 1"):
+        store.set_retention(0)
+
+
+def test_saved_checkpoint_records_its_creation_time(tmp_path: Path) -> None:
+    store = ModelStore(tmp_path)
+    checkpoint = Checkpoint(
+        model_config=ModelConfig(input_dim=4, output_dim=3),
+        training_config=TrainingConfig(epochs=1),
+        state_dict={"weight": torch.zeros(2, 4)},
+        checkpoint_id="stamped",
+    )
+
+    store.save_checkpoint(checkpoint)
+
+    loaded = store.load_checkpoint("stamped")
+    assert loaded.created_at
+    assert loaded.created_at == checkpoint.created_at
+
+
+def test_prune_removes_an_orphaned_metadata_sidecar(tmp_path: Path) -> None:
+    store = ModelStore(tmp_path)
+    store.set_retention(5)
+    _store_checkpoints(store, 1)
+    orphan = tmp_path / "orphan.json"
+    orphan.write_text(json.dumps({"checkpoint_id": "orphan"}), encoding="utf-8")
+    old = 1_700_000_000
+    os.utime(orphan, (old, old))
+
+    store.prune_checkpoints(keep=1)
+
+    assert not orphan.exists()
+    assert list(tmp_path.glob("*.ckpt"))
+    assert store.settings_path.exists()
+
+
+def test_prune_keeps_a_recently_written_sidecar(tmp_path: Path) -> None:
+    store = ModelStore(tmp_path)
+    _store_checkpoints(store, 1)
+    orphan = tmp_path / "fresh.json"
+    orphan.write_text(json.dumps({"checkpoint_id": "fresh"}), encoding="utf-8")
+
+    store.prune_checkpoints(keep=1)
+
+    assert orphan.exists()
+
+
+def test_list_checkpoints_does_not_create_the_store_directory(tmp_path: Path) -> None:
+    directory = tmp_path / "missing"
+
+    assert list_checkpoints(directory) == []
+    assert not directory.exists()
+
+
+def test_training_run_applies_the_persisted_retention_policy(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    store = ModelStore()
+    store.set_retention(2)
+    dataset = load_builtin("iris", seed=1)
+
+    for seed in (1, 2, 3):
+        trainer = Trainer(
+            config=ModelConfig(input_dim=dataset.input_dim, output_dim=dataset.output_dim),
+            training_config=TrainingConfig(epochs=2, device="cpu", seed=seed),
+        )
+        trainer.fit(dataset)
+
+    checkpoints = list((tmp_path / ".neuralforge" / "models").glob("*.ckpt"))
+    assert len(checkpoints) == 2
+    assert store.retention == 2

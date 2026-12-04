@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -18,6 +19,10 @@ from numpy.typing import NDArray
 
 from neuralforge.core.config import ModelConfig, TrainingConfig
 from neuralforge.data.normalizer import StandardNormalizer
+
+#: How long an orphaned metadata sidecar is left alone before it is deleted.
+#: A checkpoint being written right now has its metadata on disk first.
+_ORPHAN_GRACE_SECONDS = 300.0
 
 
 @dataclass(slots=True)
@@ -33,6 +38,7 @@ class Checkpoint:
     class_names: tuple[str, ...] | None = None
     normalizer_mean: list[float] | None = None
     normalizer_scale: list[float] | None = None
+    created_at: str = ""
 
 
 @dataclass(slots=True)
@@ -51,6 +57,54 @@ def _mtime(path: Path) -> float:
         return path.stat().st_mtime
     except OSError:
         return 0.0
+
+
+def _resolve_directory(directory: str | Path | None) -> Path:
+    """Checkpoint directory for a store, without creating it."""
+    if directory is None:
+        return Path.cwd() / ".neuralforge" / "models"
+    return Path(directory)
+
+
+def _validate_retention(keep: int | None) -> int | None:
+    """Check a retention limit; `None` disables pruning."""
+    if keep is None:
+        return None
+    if keep < 1:
+        raise ValueError("retention must be at least 1")
+    return int(keep)
+
+
+def _created_at(path: Path) -> float:
+    """Creation time of a checkpoint, read from its metadata sidecar.
+
+    The sidecar is authoritative because file modification times are coarse and
+    change when a checkpoint is copied or restored. Older checkpoints written
+    before the timestamp was recorded fall back to their modification time.
+    """
+    sidecar = path.with_suffix(".json")
+    try:
+        with sidecar.open(encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return _mtime(path)
+    stamp = payload.get("created_at")
+    if isinstance(stamp, str) and stamp:
+        try:
+            return datetime.datetime.fromisoformat(stamp).timestamp()
+        except ValueError:
+            pass
+    return _mtime(path)
+
+
+def _ordered_checkpoints(directory: Path) -> list[Path]:
+    """Checkpoint files in a directory, newest first.
+
+    The creation timestamp decides the order; the file name breaks ties so the
+    result is stable when several checkpoints share a timestamp.
+    """
+    paths = sorted(directory.glob("*.ckpt"), key=lambda path: (_created_at(path), path.name))
+    return list(reversed(paths))
 
 
 def _json_default(value: Any) -> Any:
@@ -86,17 +140,61 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 class ModelStore:
-    """Durable checkpoints and experiment records stored locally."""
+    """Durable checkpoints and experiment records stored locally.
 
-    def __init__(self, directory: str | Path | None = None) -> None:
-        self.directory = Path(directory or Path.cwd() / ".neuralforge" / "models")
+    The retention policy is the number of newest checkpoints the store keeps on
+    disk. It is persisted in the store directory, so a limit set once applies to
+    every later save — from the GUI or from the Python API — without the caller
+    having to prune by hand. `None` keeps every checkpoint.
+
+    The `retention` argument overrides the persisted policy for this store
+    instance only; it is not written back to disk.
+    """
+
+    def __init__(self, directory: str | Path | None = None, retention: int | None = None) -> None:
+        self.directory = _resolve_directory(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.history_path = self.directory / "experiments.jsonl"
+        # `.nforge` keeps the store settings apart from the `*.json` metadata
+        # sidecars that sit beside every checkpoint.
+        self.settings_path = self.directory / "settings.nforge"
+        self._settings = self._read_settings()
+        self._retention_override = _validate_retention(retention)
+
+    def _read_settings(self) -> dict[str, Any]:
+        if not self.settings_path.exists():
+            return {}
+        try:
+            with self.settings_path.open(encoding="utf-8") as handle:
+                payload = json.load(handle)
+        except (OSError, json.JSONDecodeError):
+            return {}
+        return payload if isinstance(payload, dict) else {}
+
+    @property
+    def retention(self) -> int | None:
+        """Newest checkpoints kept on disk, or `None` when nothing is pruned."""
+        if self._retention_override is not None:
+            return self._retention_override
+        value = self._settings.get("retention")
+        return value if isinstance(value, int) and value >= 1 else None
+
+    def set_retention(self, keep: int | None) -> None:
+        """Persist the retention policy; `None` disables pruning."""
+        keep = _validate_retention(keep)
+        if keep is None:
+            self._settings.pop("retention", None)
+        else:
+            self._settings["retention"] = keep
+        _atomic_write_json(self.settings_path, self._settings)
 
     def save_checkpoint(self, checkpoint: Checkpoint) -> Path:
         path = self.directory / f"{checkpoint.checkpoint_id}.ckpt"
+        if not checkpoint.created_at:
+            checkpoint.created_at = datetime.datetime.now().isoformat(timespec="microseconds")
         payload = {
             "checkpoint_id": checkpoint.checkpoint_id,
+            "created_at": checkpoint.created_at,
             "epoch_count": checkpoint.epoch_count,
             "model_config": asdict(checkpoint.model_config),
             "training_config": asdict(checkpoint.training_config),
@@ -113,6 +211,8 @@ class ModelStore:
             for key, value in checkpoint.state_dict.items()
         }
         torch.save({key: value.detach().cpu().clone() for key, value in tensors.items()}, path)
+        if self.retention is not None:
+            self.prune_checkpoints(self.retention)
         return path
 
     def load_checkpoint(self, checkpoint_id: str | Path) -> Checkpoint:
@@ -141,6 +241,7 @@ class ModelStore:
             class_names=tuple(class_names) if class_names else None,
             normalizer_mean=metadata.get("normalizer_mean"),
             normalizer_scale=metadata.get("normalizer_scale"),
+            created_at=str(metadata.get("created_at", "")),
         )
 
     def record_experiment(self, record: ExperimentRecord) -> None:
@@ -164,13 +265,16 @@ class ModelStore:
 
         Checkpoints are ordered by modification time, so the newest runs survive.
         The matching experiment-history rows are dropped as well, so the history
-        never points at a checkpoint that no longer exists.
+        never points at a checkpoint that no longer exists. Orphaned metadata
+        sidecars — a save interrupted before the tensor file was written — are
+        removed too.
 
         Returns the ids of the removed checkpoints.
         """
         if keep < 0:
             raise ValueError("keep must be non-negative")
-        checkpoints = sorted(self.directory.glob("*.ckpt"), key=lambda path: (_mtime(path), path.name))
+        self._prune_orphans()
+        checkpoints = list(reversed(_ordered_checkpoints(self.directory)))
         if len(checkpoints) <= keep:
             return []
         stale = checkpoints[: len(checkpoints) - keep]
@@ -185,6 +289,23 @@ class ModelStore:
             removed.append(checkpoint_id)
         self._prune_history(removed)
         return removed
+
+    def _prune_orphans(self) -> None:
+        """Delete metadata sidecars that have no tensor file beside them.
+
+        Sidecars touched very recently are left alone: a checkpoint that is being
+        written right now has its metadata on disk before its tensor file.
+        """
+        now = time.time()
+        for sidecar in self.directory.glob("*.json"):
+            if sidecar.with_suffix(".ckpt").exists():
+                continue
+            if now - _mtime(sidecar) < _ORPHAN_GRACE_SECONDS:
+                continue
+            try:
+                sidecar.unlink()
+            except OSError:
+                pass
 
     def _prune_history(self, removed_ids: list[str]) -> None:
         if not removed_ids or not self.history_path.exists():
@@ -208,8 +329,21 @@ class ModelStore:
         _atomic_write_text(self.history_path, "".join(f"{line}\n" for line in kept))
 
 
-def save_checkpoint(checkpoint: Checkpoint, directory: str | Path | None = None) -> Path:
-    return ModelStore(directory).save_checkpoint(checkpoint)
+def list_checkpoints(directory: str | Path | None = None) -> list[Path]:
+    """Checkpoint files in a store, newest first."""
+    return _ordered_checkpoints(_resolve_directory(directory))
+
+
+def save_checkpoint(
+    checkpoint: Checkpoint,
+    directory: str | Path | None = None,
+    retention: int | None = None,
+) -> Path:
+    """Write a checkpoint to a store.
+
+    `retention` overrides the store's persisted policy for this write only.
+    """
+    return ModelStore(directory, retention=retention).save_checkpoint(checkpoint)
 
 
 def load_checkpoint(
@@ -261,6 +395,7 @@ def restore_model(checkpoint: Checkpoint) -> RestoredModel:
         "feature_names": checkpoint.feature_names,
         "class_names": checkpoint.class_names,
         "epoch_count": checkpoint.epoch_count,
+        "created_at": checkpoint.created_at,
         "metrics": checkpoint.metrics,
     }
     return RestoredModel(model=model, normalizer=normalizer, metadata=metadata)
