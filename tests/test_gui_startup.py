@@ -6,6 +6,7 @@ import matplotlib.colors as mpl_colors
 import numpy as np
 import pytest
 import torch
+from PySide6.QtWidgets import QApplication
 
 from neuralforge.core import ModelConfig, TrainingConfig
 from neuralforge.data import split_dataset
@@ -115,6 +116,28 @@ def test_saved_models_retention_control_persists_the_policy(qapp, tmp_path, monk
     view.retention_spin.setValue(0)
     assert ModelStore().retention is None
     assert "off" in view.policy_label.text()
+    window.close()
+
+
+def test_chart_canvases_keep_a_usable_size(qapp) -> None:
+    """The canvases must be legible at every supported window size."""
+    window = MainWindow()
+    window.resize(1200, 800)
+    window.show()
+    app = QApplication.instance()
+    app.processEvents()
+
+    index = window.tabs.indexOf(window.charts_view)
+    window.tabs.setCurrentIndex(index)
+    app.processEvents()
+
+    for width, height in ((1200, 800), (1000, 700), (800, 560)):
+        window.resize(width, height)
+        app.processEvents()
+        for canvas in (window.charts_view.loss_canvas, window.charts_view.metric_canvas):
+            assert canvas.width() >= 300, f"canvas too narrow at {width}x{height}"
+            assert canvas.height() >= 200, f"canvas too short at {width}x{height}"
+
     window.close()
 
 
