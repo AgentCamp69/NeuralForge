@@ -24,12 +24,24 @@ if TYPE_CHECKING:
     from neuralforge.gui.app import MainWindow
 
 BACKGROUND = "#1e1e2e"
+PANEL = "#313244"
 TEXT = "#cdd6f4"
 GRID = "#45475a"
 TRAIN_COLOR = "#3498db"
 VAL_COLOR = "#f38ba8"
 TRAIN_METRIC_COLOR = "#a6e3a1"
 VAL_METRIC_COLOR = "#fab387"
+
+
+def _style_legend(axes) -> None:
+    legend = axes.get_legend()
+    if legend is None:
+        return
+    legend.get_frame().set_facecolor(PANEL)
+    legend.get_frame().set_edgecolor(GRID)
+    legend.get_frame().set_alpha(0.95)
+    for text in legend.get_texts():
+        text.set_color(TEXT)
 
 
 class _ChartCanvas(FigureCanvasQTAgg):
@@ -78,10 +90,8 @@ class _ChartCanvas(FigureCanvasQTAgg):
         for spine in self.axes.spines.values():
             spine.set_color(GRID)
         self.axes.grid(True, alpha=0.25, color=GRID)
-        legend = self.axes.legend()
-        if legend is not None:
-            for text in legend.get_texts():
-                text.set_color(TEXT)
+        _style_legend(self.axes)
+        self.figure.subplots_adjust(bottom=0.18)
         self.draw_idle()
 
 
@@ -125,10 +135,8 @@ class _MetricCanvas(FigureCanvasQTAgg):
         for spine in self.axes.spines.values():
             spine.set_color(GRID)
         self.axes.grid(True, alpha=0.25, color=GRID)
-        legend = self.axes.legend()
-        if legend is not None:
-            for text in legend.get_texts():
-                text.set_color(TEXT)
+        _style_legend(self.axes)
+        self.figure.subplots_adjust(bottom=0.18)
         self.draw_idle()
 
 
