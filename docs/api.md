@@ -8,6 +8,7 @@ from neuralforge import (
     DatasetBundle, load_builtin, load_csv, normalize_dataset, split_dataset,
     FeedForwardNetwork, evaluate_predictions, EvaluationResult,
     Checkpoint, ExperimentRecord, ModelStore, save_checkpoint, load_checkpoint,
+    list_checkpoints,
 )
 ```
 
@@ -123,13 +124,43 @@ save_network_plot([4, 32, 16, 3], "network.png")
 ## `neuralforge.storage`
 
 ```python
-from neuralforge.storage import ModelStore, save_checkpoint, load_checkpoint
+from neuralforge.storage import (
+    ModelStore, save_checkpoint, load_checkpoint, list_checkpoints, restore_model,
+)
 
 store = ModelStore()               # defaults to ./.neuralforge/models
 store.save_checkpoint(checkpoint)
 checkpoint = store.load_checkpoint(checkpoint_id)
 store.record_experiment(ExperimentRecord(...))
 store.experiment_history()
+```
+
+### Checkpoint retention
+
+`ModelStore.set_retention(keep)` stores the number of newest checkpoints to keep
+in the store directory (`settings.nforge`). The policy is persisted, so it
+applies to every later save without further action — `Trainer.fit` honours it
+too. `set_retention(None)` turns automatic pruning off.
+
+```python
+store = ModelStore()
+store.set_retention(20)            # keep the newest 20 checkpoints
+store.retention                    # -> 20
+
+store.prune_checkpoints(keep=10)   # prune once, right now, -> removed ids
+store.prune_checkpoints(keep=0)    # clear the store
+```
+
+`prune_checkpoints` deletes the oldest checkpoints beyond the limit together
+with their metadata sidecars and their experiment-history rows, so the history
+never points at a checkpoint that no longer exists.
+
+`list_checkpoints(directory)` returns the checkpoint files of a store, newest
+first. It does not create the directory.
+
+```python
+for path in list_checkpoints():
+    print(path.stem, path.stat().st_mtime)
 ```
 
 ## `neuralforge.educational`

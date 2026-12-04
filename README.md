@@ -24,7 +24,8 @@ CPU otherwise.
   MSE, RMSE, and R².
 - **Visualization** — loss and metric history plots plus network architecture
   diagrams.
-- **Storage** — atomic local checkpoints and an append-only experiment log.
+- **Storage** — atomic local checkpoints, an append-only experiment log, and a
+  checkpoint retention policy that keeps the newest runs on disk.
 - **Desktop GUI** — a polished dark-theme PySide6 workbench with live training
   progress that stays responsive while models train in a background thread.
 - **Educational code** — a standalone NumPy network with explicit

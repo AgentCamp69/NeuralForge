@@ -26,7 +26,8 @@ own machine: no accounts, no API keys, no paid services.
 - **Evaluation** — accuracy, macro precision/recall/F1, confusion matrix, MAE,
   MSE, RMSE, and R².
 - **Visualization** — loss/metric history plots and network architecture diagrams.
-- **Storage** — atomic local checkpoints plus an append-only experiment log.
+- **Storage** — atomic local checkpoints, an append-only experiment log, and a
+  checkpoint retention policy that keeps the newest runs on disk.
 - **Desktop GUI** — a PySide6 workbench with live training progress that stays
   responsive while models train in a background thread.
 

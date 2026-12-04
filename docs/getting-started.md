@@ -80,11 +80,28 @@ The GUI provides eight tabs:
    and seed, with live progress and a cancel button.
 5. **Charts** — save loss/metric curves and architecture diagrams.
 6. **Evaluation** — test metrics from the most recent run.
-7. **Saved Models** — inspect and reload local checkpoints.
+7. **Saved Models** — inspect and reload local checkpoints, and prune old ones.
 8. **Experiment History** — compare runs recorded during training.
 
 Training runs on a background thread, so the interface stays responsive. A
 checkpoint is written to `.neuralforge/models/` in the working directory.
+
+### Limit how many checkpoints are kept
+
+The Saved Models tab has an **Automatic retention** limit. Set it to the number
+of newest checkpoints you want to keep (0 turns it off); the oldest checkpoints
+are then deleted after every training run. The limit is stored in the store
+directory, so it survives a restart.
+
+The same policy is available from Python:
+
+```python
+from neuralforge.storage import ModelStore
+
+ModelStore().set_retention(20)
+```
+
+The manual **Prune Old Checkpoints** button performs a one-off cleanup instead.
 
 ## Reproducibility
 

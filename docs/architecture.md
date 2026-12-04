@@ -65,6 +65,21 @@ renamed, so an interrupted write cannot leave a half-written file. Weights are
 loaded with `weights_only=True`, so loading a checkpoint never executes
 arbitrary pickled code.
 
+### Checkpoint retention is a stored policy, not a manual chore
+
+Every training run writes a checkpoint, so the store grows without bound unless
+something removes the old ones. `ModelStore.set_retention(keep)` writes the
+limit into `settings.nforge` in the store directory; every later save then
+trims the store back to that limit, whether the save came from the GUI or from
+`Trainer.fit`. The policy lives next to the data it governs, so it survives a
+restart and applies to every process that opens the store.
+
+Pruning removes the checkpoint, its metadata sidecar, and the matching
+experiment-history row together, so the history never points at a checkpoint
+that no longer exists. Ordering is by the creation timestamp recorded in the
+metadata, not by the file modification time, which is coarse and changes when a
+checkpoint is copied.
+
 ### The GUI keeps training off the UI thread
 
 `TrainingWorker` lives on a `QThread` and communicates with the widgets through
