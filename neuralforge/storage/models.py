@@ -45,6 +45,14 @@ class ExperimentRecord:
     created_at: str = field(default_factory=lambda: datetime.datetime.now().isoformat())
 
 
+def _mtime(path: Path) -> float:
+    """Modification time of a path, or 0.0 when it cannot be read."""
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def _json_default(value: Any) -> Any:
     """Convert NumPy values so experiment payloads stay JSON serializable."""
     if isinstance(value, np.ndarray):
@@ -150,6 +158,54 @@ class ModelStore:
                 if line:
                     records.append(ExperimentRecord(**json.loads(line)))
         return records
+
+    def prune_checkpoints(self, keep: int) -> list[str]:
+        """Delete the oldest checkpoints beyond `keep` and their history rows.
+
+        Checkpoints are ordered by modification time, so the newest runs survive.
+        The matching experiment-history rows are dropped as well, so the history
+        never points at a checkpoint that no longer exists.
+
+        Returns the ids of the removed checkpoints.
+        """
+        if keep < 0:
+            raise ValueError("keep must be non-negative")
+        checkpoints = sorted(self.directory.glob("*.ckpt"), key=lambda path: (_mtime(path), path.name))
+        if len(checkpoints) <= keep:
+            return []
+        stale = checkpoints[: len(checkpoints) - keep]
+        removed: list[str] = []
+        for path in stale:
+            checkpoint_id = path.stem
+            for target in (path, path.with_suffix(".json")):
+                try:
+                    target.unlink()
+                except FileNotFoundError:
+                    pass
+            removed.append(checkpoint_id)
+        self._prune_history(removed)
+        return removed
+
+    def _prune_history(self, removed_ids: list[str]) -> None:
+        if not removed_ids or not self.history_path.exists():
+            return
+        removed = set(removed_ids)
+        kept: list[str] = []
+        with self.history_path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                try:
+                    payload = json.loads(stripped)
+                except json.JSONDecodeError:
+                    kept.append(stripped)
+                    continue
+                reference = str(payload.get("checkpoint_id", ""))
+                if reference in removed or Path(reference).stem in removed:
+                    continue
+                kept.append(stripped)
+        _atomic_write_text(self.history_path, "".join(f"{line}\n" for line in kept))
 
 
 def save_checkpoint(checkpoint: Checkpoint, directory: str | Path | None = None) -> Path:

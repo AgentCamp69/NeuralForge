@@ -3,10 +3,10 @@ from __future__ import annotations
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 import matplotlib.colors as mpl_colors
 import numpy as np
 import pytest
+import torch
 from PySide6.QtWidgets import QApplication
 
 from neuralforge.core import ModelConfig, TrainingConfig
@@ -14,6 +14,7 @@ from neuralforge.data import split_dataset
 from neuralforge.gui.app import MainWindow
 from neuralforge.gui.training_worker import TrainingWorker
 from neuralforge.gui.widgets.charts_view import PANEL, TEXT, _ChartCanvas, _MetricCanvas
+from neuralforge.storage import Checkpoint, ModelStore
 
 
 @pytest.fixture(scope="module")
@@ -75,6 +76,34 @@ def test_training_worker_runs_and_completes(qapp) -> None:
     assert "payload" in results
     assert results["payload"]["epochs"] == 40
     assert results["payload"]["test"]["accuracy"] > 0.8
+
+
+def test_saved_models_prune_control_removes_old_checkpoints(qapp, tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    store = ModelStore()
+    for index in range(3):
+        checkpoint = Checkpoint(
+            model_config=ModelConfig(input_dim=4, output_dim=3),
+            training_config=TrainingConfig(epochs=1, seed=index),
+            state_dict={"weight": torch.zeros(2, 4)},
+            checkpoint_id=f"ckpt{index:02d}",
+        )
+        path = store.save_checkpoint(checkpoint)
+        stamp = 1_700_000_000 + index
+        os.utime(path, (stamp, stamp))
+
+    window = MainWindow()
+    view = window.saved_models_view
+    view.refresh()
+    assert view.table.rowCount() == 3
+
+    view.keep_spin.setValue(1)
+    view.prune_old_checkpoints()
+
+    assert view.table.rowCount() == 1
+    assert "Removed 2 old checkpoint(s)" in window.statusBar().currentMessage()
+    assert sorted(path.stem for path in (tmp_path / ".neuralforge" / "models").glob("*.ckpt")) == ["ckpt02"]
+    window.close()
 
 
 def test_chart_canvases_render_themed_legends(qapp) -> None:

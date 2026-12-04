@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 
 from neuralforge.core import ModelConfig, TrainingConfig
@@ -111,3 +113,66 @@ def test_load_missing_checkpoint_raises(tmp_path: Path) -> None:
     except FileNotFoundError:
         return
     raise AssertionError("expected FileNotFoundError")
+
+
+def _store_checkpoints(store: ModelStore, count: int) -> list[str]:
+    """Save `count` checkpoints with distinct, increasing modification times."""
+    ids: list[str] = []
+    for index in range(count):
+        checkpoint = Checkpoint(
+            model_config=ModelConfig(input_dim=4, output_dim=3),
+            training_config=TrainingConfig(epochs=1, seed=index),
+            state_dict={"weight": torch.zeros(2, 4)},
+            checkpoint_id=f"ckpt{index:02d}",
+        )
+        path = store.save_checkpoint(checkpoint)
+        stamp = 1_700_000_000 + index
+        os.utime(path, (stamp, stamp))
+        store.record_experiment(
+            ExperimentRecord(
+                checkpoint_id=checkpoint.checkpoint_id,
+                dataset_name="Iris",
+                model_config={"task": "classification"},
+                training_config={"epochs": 1},
+                metrics={"accuracy": 0.9},
+            )
+        )
+        ids.append(checkpoint.checkpoint_id)
+    return ids
+
+
+def test_prune_checkpoints_keeps_the_newest_and_drops_history_rows(tmp_path: Path) -> None:
+    store = ModelStore(tmp_path)
+    ids = _store_checkpoints(store, 4)
+
+    removed = store.prune_checkpoints(keep=2)
+
+    assert removed == ids[:2]
+    assert sorted(path.stem for path in tmp_path.glob("*.ckpt")) == ids[2:]
+    assert sorted(path.stem for path in tmp_path.glob("*.json")) == ids[2:]
+    assert [record.checkpoint_id for record in store.experiment_history()] == ids[2:]
+
+
+def test_prune_checkpoints_is_a_no_op_below_the_limit(tmp_path: Path) -> None:
+    store = ModelStore(tmp_path)
+    ids = _store_checkpoints(store, 2)
+
+    assert store.prune_checkpoints(keep=5) == []
+    assert sorted(path.stem for path in tmp_path.glob("*.ckpt")) == ids
+    assert len(store.experiment_history()) == 2
+
+
+def test_prune_checkpoints_can_clear_the_store(tmp_path: Path) -> None:
+    store = ModelStore(tmp_path)
+    ids = _store_checkpoints(store, 2)
+
+    assert store.prune_checkpoints(keep=0) == ids
+    assert list(tmp_path.glob("*.ckpt")) == []
+    assert list(tmp_path.glob("*.json")) == []
+    assert store.experiment_history() == []
+
+
+def test_prune_checkpoints_rejects_a_negative_limit(tmp_path: Path) -> None:
+    store = ModelStore(tmp_path)
+    with pytest.raises(ValueError, match="keep must be non-negative"):
+        store.prune_checkpoints(keep=-1)

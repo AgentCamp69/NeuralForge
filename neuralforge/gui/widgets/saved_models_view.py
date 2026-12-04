@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QPushButton,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -35,6 +36,15 @@ class SavedModelsViewWidget(QWidget):
         button_layout.addWidget(refresh_button)
         button_layout.addWidget(load_button)
         button_layout.addStretch()
+        button_layout.addWidget(QLabel("Keep newest"))
+        self.keep_spin = QSpinBox()
+        self.keep_spin.setRange(1, 1000)
+        self.keep_spin.setValue(50)
+        self.keep_spin.setToolTip("Number of newest checkpoints to keep on disk")
+        prune_button = QPushButton("Prune Old Checkpoints")
+        prune_button.clicked.connect(self.prune_old_checkpoints)
+        button_layout.addWidget(self.keep_spin)
+        button_layout.addWidget(prune_button)
         layout.addLayout(button_layout)
 
         self.table = QTableWidget(0, 5)
@@ -92,6 +102,22 @@ class SavedModelsViewWidget(QWidget):
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+
+    def prune_old_checkpoints(self) -> None:
+        """Delete checkpoints older than the configured retention limit."""
+        keep = self.keep_spin.value()
+        try:
+            removed = ModelStore().prune_checkpoints(keep)
+        except Exception as exc:  # noqa: BLE001
+            self.window.set_status(f"Prune failed: {exc}")
+            return
+        self.refresh()
+        if removed:
+            self.window.set_status(
+                f"Removed {len(removed)} old checkpoint(s); kept the newest {keep}"
+            )
+        else:
+            self.window.set_status(f"Nothing to prune; {keep} or fewer checkpoints are stored")
 
     def load_selected(self) -> None:
         row = self.table.currentRow()
